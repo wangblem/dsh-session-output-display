@@ -53,6 +53,79 @@ window.__ModuleLoader__.load({
       if (!FILE_TYPE_MAP.has(ext)) FILE_TYPE_MAP.set(ext, { label, tone });
     }
 
+    // 产出类型（用于「设置」里按类型筛选显示）。每个扩展名只归一类；
+    // 未列出的扩展名 / 无扩展名归入 other。筛选只影响列表显示，不改动
+    // DSH 已追踪的交付物，也不影响左键打开、右键菜单。
+    const FILTER_KEY = 'session-output-display:type-filter-v1';
+    const DELIVERABLE_KINDS = [
+      { id: 'word', label: 'Word 文档', hint: '.doc .docx .docm .dotx .odt .rtf', exts: ['doc', 'docx', 'docm', 'dotx', 'odt', 'rtf'] },
+      { id: 'markdown', label: 'Markdown 文档', hint: '.md .markdown', exts: ['md', 'markdown'] },
+      { id: 'python', label: 'Python 脚本', hint: '.py', exts: ['py'] },
+      { id: 'pdf', label: 'PDF', hint: '.pdf', exts: ['pdf'] },
+      { id: 'slides', label: '幻灯片', hint: '.ppt .pptx .pptm .ppsx .odp', exts: ['ppt', 'pptx', 'pptm', 'ppsx', 'odp'] },
+      { id: 'sheet', label: '表格', hint: '.xls .xlsx .xlsm .xlsb .ods .csv .tsv', exts: ['xls', 'xlsx', 'xlsm', 'xlsb', 'ods', 'csv', 'tsv'] },
+      { id: 'image', label: '图片', hint: '.png .jpg .jpeg .gif .webp .svg .bmp', exts: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'bmp'] },
+      { id: 'matlab', label: 'MATLAB', hint: '.m .mlx .mat .slx .fig', exts: ['m', 'mlx', 'mat', 'slx', 'fig'] },
+      { id: 'code', label: '其他代码', hint: '.js .ts .c .cpp .go .rs .html .css .sh .ps1 …', exts: ['js', 'mjs', 'cjs', 'jsx', 'ts', 'tsx', 'java', 'c', 'h', 'cpp', 'cs', 'go', 'rs', 'html', 'htm', 'css', 'scss', 'xml', 'yaml', 'yml', 'sql', 'sh', 'ps1', 'bat', 'php', 'rb', 'lua'] },
+      { id: 'data', label: '数据 / Notebook', hint: '.json .ipynb', exts: ['json', 'ipynb'] },
+      { id: 'text', label: '纯文本 / 日志', hint: '.txt .log', exts: ['txt', 'log'] },
+      { id: 'archive', label: '压缩包', hint: '.zip .rar .7z .tar .gz', exts: ['zip', 'rar', '7z', 'tar', 'gz'] },
+      { id: 'other', label: '其他', hint: '未归类的扩展名或无扩展名', exts: [] },
+    ];
+    const DELIVERABLE_KIND_MAP = new Map();
+    for (const kind of DELIVERABLE_KINDS) {
+      for (const ext of kind.exts) {
+        if (!DELIVERABLE_KIND_MAP.has(ext)) DELIVERABLE_KIND_MAP.set(ext, kind.id);
+      }
+    }
+    const DELIVERABLE_KIND_IDS = new Set(DELIVERABLE_KINDS.map((kind) => kind.id));
+
+    function deliverableKind(name) {
+      return DELIVERABLE_KIND_MAP.get(fileExtension(name)) || 'other';
+    }
+
+    // 持久化的是「隐藏的类型 id」列表：默认空 = 全部显示；以后新增的类型也默认显示。
+    function readHiddenKinds() {
+      try {
+        const value = JSON.parse(window.localStorage.getItem(FILTER_KEY) || '[]');
+        return new Set(Array.isArray(value) ? value.filter((id) => typeof id === 'string' && DELIVERABLE_KIND_IDS.has(id)) : []);
+      } catch {
+        return new Set();
+      }
+    }
+
+    function writeHiddenKinds(value) {
+      try {
+        const list = [...value].filter((id) => DELIVERABLE_KIND_IDS.has(id));
+        if (list.length) window.localStorage.setItem(FILTER_KEY, JSON.stringify(list));
+        else window.localStorage.removeItem(FILTER_KEY);
+      } catch {
+        // localStorage 不可用时筛选仅在本次挂载内生效。
+      }
+    }
+
+    // 已查看记录：{ [sessionId]: { keys: [产出 key…], at: 毫秒时间戳 } }。
+    // 收起时不在该集合里的（可见）产出 = 新产出 → 角标显示红色；展开后全部记为已看 → 转为灰色。
+    const SEEN_KEY = 'session-output-display:seen-v1';
+    const SEEN_MAX_SESSIONS = 64;
+
+    function readSeenMap() {
+      try {
+        const value = JSON.parse(window.localStorage.getItem(SEEN_KEY) || '{}');
+        return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+      } catch {
+        return {};
+      }
+    }
+
+    function writeSeenMap(map) {
+      try {
+        window.localStorage.setItem(SEEN_KEY, JSON.stringify(map));
+      } catch {
+        // 不可用时本次挂载内仍按内存状态显示红点/灰点。
+      }
+    }
+
     function fileName(path) {
       const parts = String(path).split(/[\\/]/);
       return parts[parts.length - 1] || String(path);
@@ -104,11 +177,13 @@ window.__ModuleLoader__.load({
     function readCollapsed() {
       try {
         const value = window.localStorage.getItem(STORAGE_KEY);
-        return value === null
-          ? window.localStorage.getItem('dsh-deliverables-dock:collapsed-v1') === '1'
-          : value === '1';
+        if (value !== null) return value === '1';
+        const legacy = window.localStorage.getItem('dsh-deliverables-dock:collapsed-v1');
+        if (legacy !== null) return legacy === '1';
+        // 默认收起为胶囊：有未查看的新产出时由红色角标提示，展开查看后转灰。
+        return true;
       } catch {
-        return false;
+        return true;
       }
     }
 
@@ -204,12 +279,33 @@ window.__ModuleLoader__.load({
       const [collapsed, setCollapsed] = useState(readCollapsed);
       const [position, setPosition] = useState(readPosition);
       const [size, setSize] = useState(readSize);
+      const [hiddenKinds, setHiddenKinds] = useState(readHiddenKinds);
+      const [settingsOpen, setSettingsOpen] = useState(false);
+      const [seenMap, setSeenMap] = useState(readSeenMap);
       const layerRef = useRef(null);
       const dragRef = useRef(null);
       const resizeRef = useRef(null);
       const suppressClickUntilRef = useRef(0);
       const timeline = chat ? chat.timeline : undefined;
       const files = useMemo(() => collectDeliverables(timeline), [timeline]);
+      const visibleFiles = useMemo(() => files.filter((file) => !hiddenKinds.has(deliverableKind(file.name))), [files, hiddenKinds]);
+      const kindCounts = useMemo(() => {
+        const counts = {};
+        for (const file of files) {
+          const kind = deliverableKind(file.name);
+          counts[kind] = (counts[kind] || 0) + 1;
+        }
+        return counts;
+      }, [files]);
+      const sessionKey = binding && typeof binding.key === 'string' ? binding.key : null;
+      const seenKeys = useMemo(() => {
+        const entry = sessionKey ? seenMap[sessionKey] : null;
+        return new Set(entry && Array.isArray(entry.keys) ? entry.keys : []);
+      }, [seenMap, sessionKey]);
+      const unreadCount = useMemo(
+        () => visibleFiles.filter((file) => !seenKeys.has(file.key)).length,
+        [visibleFiles, seenKeys],
+      );
 
       useEffect(() => {
         if (!position && !size) return undefined;
@@ -250,6 +346,29 @@ window.__ModuleLoader__.load({
         if (dragRef.current) dragRef.current.stop();
         if (resizeRef.current) resizeRef.current.stop();
       }, []);
+
+      // 切换会话时退出设置视图，避免把上一个会话的筛选上下文带过去。
+      useEffect(() => {
+        setSettingsOpen(false);
+      }, [binding && binding.key]);
+
+      // 展开即视为已查看：把该会话当前全部产出记为已看（角标转灰）。
+      // 收起时新到的产出不在记录里 → 角标重新变红。
+      useEffect(() => {
+        if (collapsed || !sessionKey || files.length === 0) return;
+        const keysNow = files.map((file) => file.key);
+        const prev = seenMap[sessionKey];
+        if (prev && Array.isArray(prev.keys) && prev.keys.length === keysNow.length
+          && keysNow.every((key, index) => prev.keys[index] === key)) return;
+        const next = { ...seenMap, [sessionKey]: { keys: keysNow, at: Date.now() } };
+        const ids = Object.keys(next);
+        if (ids.length > SEEN_MAX_SESSIONS) {
+          ids.sort((a, b) => (Number(next[a] && next[a].at) || 0) - (Number(next[b] && next[b].at) || 0));
+          for (const id of ids.slice(0, ids.length - SEEN_MAX_SESSIONS)) delete next[id];
+        }
+        writeSeenMap(next);
+        setSeenMap(next);
+      }, [collapsed, sessionKey, files, seenMap]);
 
       const chatVisible = Boolean(panel && panel.activePanelId === null);
       const sessionFace = binding && binding.hooks ? binding.hooks.session : undefined;
@@ -441,8 +560,21 @@ window.__ModuleLoader__.load({
         className: `ddock-layer${position ? ' ddock-fixed' : ''}`,
         style: position ? { left: `${position.x}px`, top: `${position.y}px` } : undefined,
       };
+      const setKindVisible = (kindId, visible) => {
+        const next = new Set(hiddenKinds);
+        if (visible) next.delete(kindId);
+        else next.add(kindId);
+        writeHiddenKinds(next);
+        setHiddenKinds(next);
+      };
+      const showAllKinds = () => {
+        const next = new Set();
+        writeHiddenKinds(next);
+        setHiddenKinds(next);
+      };
 
       if (collapsed) {
+      const unread = unreadCount > 0;
       return h('div', { ...layerProps, 'data-session-output-display': 'collapsed' },
           h('button', {
             type: 'button',
@@ -451,18 +583,23 @@ window.__ModuleLoader__.load({
             onClick: () => {
               if (Date.now() >= suppressClickUntilRef.current) updateCollapsed(false);
             },
-            title: '拖动移动 · 点击展开会话产出',
+            title: (unread ? `有 ${unreadCount} 个新产出 · ` : '') + '拖动移动 · 点击展开会话产出',
             'aria-expanded': false,
+            'aria-label': unread ? `会话产出，${unreadCount} 个新产出，点击展开查看` : '会话产出',
+            'data-ddock-unread': unreadCount,
           },
             h('span', { className: 'ddock-mark' }, markSvg(ICON_FILES, 15)),
             h('span', null, '会话产出'),
-            h('span', { className: 'ddock-count' }, files.length),
+            h('span', {
+              className: `ddock-count${unread ? ' ddock-count-new' : ''}`,
+              title: unread ? `${unreadCount} 个新产出未查看` : '没有新产出',
+            }, visibleFiles.length),
             markSvg(ICON_CHEVRON_UP, 14),
           ),
         );
       }
 
-      const rows = files.map((file) => {
+      const rows = visibleFiles.map((file) => {
         const type = fileType(file.name);
         const menuProps = getTriggerProps({ kind: 'file', value: { sessionId, path: file.path } });
         return h('button', {
@@ -491,6 +628,54 @@ window.__ModuleLoader__.load({
       });
       const resizeHandles = ['n', 's', 'e', 'w', 'nw', 'ne', 'sw', 'se'].map(resizeHandle);
 
+      const settingsBody = h('div', {
+        className: 'ddock-list ddock-settings',
+        role: 'group',
+        'aria-label': '选择显示哪些类型的成果',
+        'data-ddock-settings-panel': '1',
+      },
+        h('p', { className: 'ddock-settings-note' }, '勾选要显示的成果类型（只影响这里的列表显示，不删除会话已追踪的产出）。'),
+        ...DELIVERABLE_KINDS.map((kind) => {
+          const count = kindCounts[kind.id] || 0;
+          const shown = !hiddenKinds.has(kind.id);
+          return h('label', {
+            key: kind.id,
+            className: `ddock-kind${shown ? '' : ' ddock-kind-off'}`,
+            title: kind.hint,
+            'data-ddock-kind': kind.id,
+          },
+            h('input', {
+              type: 'checkbox',
+              className: 'ddock-kind-check',
+              checked: shown,
+              'data-ddock-kind-check': kind.id,
+              onChange: (event) => setKindVisible(kind.id, event.target.checked),
+            }),
+            h('span', { className: 'ddock-kind-text' },
+              h('span', { className: 'ddock-kind-label' }, kind.label),
+              h('span', { className: 'ddock-kind-hint' }, kind.hint),
+            ),
+            h('span', {
+              className: `ddock-kind-count${count === 0 ? ' ddock-kind-zero' : ''}`,
+              title: `本次会话 ${count} 个`,
+            }, `${count} 个`),
+          );
+        }),
+        hiddenKinds.size > 0 ? h('div', { className: 'ddock-settings-foot' },
+          h('span', null, `已隐藏 ${hiddenKinds.size} 类`),
+          h('button', { type: 'button', className: 'ddock-link-btn', onClick: showAllKinds }, '全部显示'),
+        ) : null,
+      );
+
+      const listBody = rows.length > 0
+        ? h('div', { className: 'ddock-list', role: 'list', 'aria-label': '本次会话生成或展示的文件' }, rows)
+        : h('div', { className: 'ddock-list' },
+          h('div', { className: 'ddock-empty' },
+            h('span', null, '已按类型隐藏全部产出'),
+            h('button', { type: 'button', className: 'ddock-link-btn', onClick: () => setSettingsOpen(true) }, '调整显示类型'),
+          ),
+        );
+
       return h('div', { ...layerProps, 'data-session-output-display': 'expanded' },
         h('section', { className: `ddock-card${size ? ' ddock-sized' : ''}`, style: cardStyle, role: 'region', 'aria-label': '会话产出' },
           h('header', {
@@ -506,8 +691,19 @@ window.__ModuleLoader__.load({
             },
           },
             h('span', { className: 'ddock-mark' }, markSvg(ICON_FILES, 15)),
-            h('span', { className: 'ddock-title' }, '会话产出'),
-            h('span', { className: 'ddock-count', title: `共 ${files.length} 个文件` }, files.length),
+            h('span', { className: 'ddock-title' }, settingsOpen ? '设置' : '会话产出'),
+            settingsOpen ? null : h('span', {
+              className: 'ddock-count',
+              title: hiddenKinds.size ? `显示 ${visibleFiles.length} 个（共 ${files.length} 个）` : `共 ${files.length} 个文件`,
+            }, visibleFiles.length),
+            h('button', {
+              type: 'button',
+              className: 'ddock-settings-btn',
+              onClick: () => setSettingsOpen((open) => !open),
+              'aria-pressed': settingsOpen,
+              title: settingsOpen ? '返回会话产出列表' : '选择显示哪些类型的成果',
+              'data-ddock-settings': 'toggle',
+            }, settingsOpen ? '返回' : '设置'),
             h('span', { className: 'ddock-spacer' }),
             h('button', {
               type: 'button',
@@ -518,7 +714,7 @@ window.__ModuleLoader__.load({
               'aria-expanded': true,
             }, markSvg(ICON_CHEVRON_DOWN, 16)),
           ),
-          h('div', { className: 'ddock-list', role: 'list', 'aria-label': '本次会话生成或展示的文件' }, rows),
+          settingsOpen ? settingsBody : listBody,
           ...resizeHandles,
         ),
       );
@@ -533,7 +729,11 @@ window.__ModuleLoader__.load({
 .ddock-head:active{cursor:grabbing}
 .ddock-mark{display:inline-flex;align-items:center;justify-content:center;flex:none;width:23px;height:23px;border-radius:7px;color:var(--dsw-alias-label-primary,#0f1115);background:color-mix(in srgb,var(--dsw-alias-label-primary,#0f1115) 6.5%,transparent)}
 .ddock-title{font-size:13px;font-weight:400;letter-spacing:.01em;white-space:nowrap;color:var(--dsw-alias-label-primary,#1f2328)}
-.ddock-count{display:inline-flex;align-items:center;justify-content:center;flex:none;min-width:18px;height:18px;padding:0 5px;border-radius:999px;font-size:11px;font-weight:600;line-height:1;font-variant-numeric:tabular-nums;color:#fff;background:#fa5151}
+.ddock-settings-btn{appearance:none;flex:none;display:inline-flex;align-items:center;height:22px;padding:0 6px;border:0;border-radius:6px;background:transparent;color:var(--dsw-alias-label-primary,#1f2328);font-family:inherit;font-size:13px;font-weight:400;letter-spacing:.01em;line-height:1;white-space:nowrap;cursor:pointer;transition:background .12s ease,color .12s ease}
+.ddock-settings-btn:hover{background:color-mix(in srgb,var(--dsw-alias-label-primary,#1f2328) 8%,transparent)}
+.ddock-settings-btn:focus-visible{outline:2px solid var(--dsw-alias-brand-primary,#3b6ef5);outline-offset:-2px}
+.ddock-count{display:inline-flex;align-items:center;justify-content:center;flex:none;min-width:18px;height:18px;padding:0 5px;border-radius:999px;font-size:11px;font-weight:600;line-height:1;font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-secondary,#667085);background:color-mix(in srgb,var(--dsw-alias-label-primary,#1f2328) 9%,transparent);transition:background .18s ease,color .18s ease}
+.ddock-count-new{color:#fff;background:#fa5151}
 .ddock-spacer{flex:1 1 auto;min-width:0}
 .ddock-icon-btn{display:inline-flex;align-items:center;justify-content:center;flex:none;width:26px;height:26px;padding:0;border:0;border-radius:7px;background:transparent;color:var(--dsw-alias-label-tertiary,#81858c);cursor:pointer;transition:background .12s ease,color .12s ease}
 .ddock-icon-btn:hover{color:var(--dsw-alias-label-primary,#1f2328);background:color-mix(in srgb,var(--dsw-alias-label-primary,#1f2328) 8%,transparent)}
@@ -563,6 +763,21 @@ window.__ModuleLoader__.load({
 .ddock-dir{display:block;font-size:11px;line-height:1.35;color:var(--dsw-alias-label-secondary,#667085);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ddock-open{display:inline-flex;align-items:center;justify-content:center;flex:none;width:18px;height:18px;color:var(--dsw-alias-label-secondary,#667085);opacity:.55;transition:opacity .12s ease,transform .12s ease}
 .ddock-row:hover .ddock-open{opacity:.95;transform:translate(1px,-1px)}
+.ddock-settings{gap:0;padding:4px 5px 9px}
+.ddock-settings-note{flex:none;margin:4px 7px 6px;font-size:11px;line-height:1.45;color:var(--dsw-alias-label-secondary,#667085)}
+.ddock-kind{display:flex;align-items:center;gap:9px;flex:none;min-height:40px;padding:4px 7px;border-radius:9px;cursor:pointer;user-select:none}
+.ddock-kind:hover{background:color-mix(in srgb,var(--dsw-alias-label-primary,#1f2328) 5.5%,transparent)}
+.ddock-kind-check{flex:none;width:15px;height:15px;margin:0;accent-color:var(--dsw-alias-brand-primary,#3b6ef5);cursor:pointer}
+.ddock-kind-text{display:flex;flex-direction:column;gap:1px;flex:1 1 auto;min-width:0}
+.ddock-kind-label{font-size:13px;font-weight:500;line-height:1.35;color:var(--dsw-alias-label-primary,#1f2328);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ddock-kind-hint{font-size:11px;line-height:1.35;color:var(--dsw-alias-label-secondary,#667085);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ddock-kind-off .ddock-kind-label,.ddock-kind-off .ddock-kind-hint{opacity:.55}
+.ddock-kind-count{flex:none;font-size:11px;color:var(--dsw-alias-label-secondary,#667085);font-variant-numeric:tabular-nums}
+.ddock-kind-zero{opacity:.5}
+.ddock-settings-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;flex:none;padding:6px 8px 2px;font-size:11px;color:var(--dsw-alias-label-secondary,#667085)}
+.ddock-empty{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:6px;flex:1 1 auto;min-height:64px;padding:12px 8px;font-size:12px;color:var(--dsw-alias-label-secondary,#667085);text-align:center}
+.ddock-link-btn{appearance:none;border:0;background:transparent;padding:0;font:inherit;font-size:12px;color:var(--dsw-alias-brand-primary,#3b6ef5);cursor:pointer;text-decoration:underline;text-underline-offset:2px;white-space:nowrap}
+.ddock-link-btn:focus-visible{outline:2px solid var(--dsw-alias-brand-primary,#3b6ef5);outline-offset:2px;border-radius:3px}
 .ddock-pill{pointer-events:auto;display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 11px 0 8px;border:1px solid var(--dsw-alias-border-l2,rgba(127,127,127,.24));border-radius:999px;background:var(--dsw-alias-bg-layer-1,#fff);color:var(--dsw-alias-label-primary,#1f2328);box-shadow:0 6px 20px color-mix(in srgb,var(--dsw-alias-label-primary,#000) 11%,transparent);font:inherit;font-size:12px;font-weight:400;line-height:1;cursor:grab;user-select:none;touch-action:none;white-space:nowrap;transition:transform .12s ease,border-color .12s ease}
 .ddock-pill .ddock-mark{width:22px;height:22px;border-radius:999px}
 .ddock-pill:hover{transform:translateY(-1px);border-color:color-mix(in srgb,var(--dsw-alias-brand-primary,#3b6ef5) 40%,var(--dsw-alias-border-l2,rgba(127,127,127,.24)))}
