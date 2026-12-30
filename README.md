@@ -4,7 +4,7 @@
 
 一个用于 DeepSeek Harness（DSH）的小插件，在会话窗口右下角显示当前会话的已追踪产出文件，方便集中查看和打开。它复用 DSH 自带的交付物数据、文件右键菜单和侧边栏预览，不修改原生界面。
 
-当前版本为 `0.1.0` 早期版本，面向 DSH `^0.3.0-rc.5`。
+当前版本为 `0.1.0` 早期版本，面向 DSH `>=0.3.0-rc.5 <0.5.0-0`。
 
 ![会话产出托盘预览](./preview.png)
 
@@ -33,7 +33,7 @@
 
 ## 安装
 
-要求：DeepSeek Harness `^0.3.0-rc.5`（Web/桌面客户端）。
+要求：DeepSeek Harness `>=0.3.0-rc.5 <0.5.0-0`（Web/桌面客户端）。
 
 从 GitHub 安装（DSH 插件页添加仓库，或使用 DSH CLI）：
 
@@ -105,7 +105,7 @@ npm pack --dry-run  # 检查 npm 发布内容
 
 ## English summary
 
-`session-output-display` is a small DeepSeek Harness plugin that lists the current session's **tracked files** (emitted by tracked write/edit tools or registered with `present`) in a collapsible, draggable, resizable tray at the lower right. Left-click opens a file in the native right sidebar; right-click reuses the native file context menu. It does not scan the workspace, make network requests, or store data outside browser `localStorage`. This is an early `0.1.0` release for DSH `^0.3.0-rc.5`.
+`session-output-display` is a small DeepSeek Harness plugin that lists the current session's **tracked files** (emitted by tracked write/edit tools or registered with `present`) in a collapsible, draggable, resizable tray at the lower right. Left-click opens a file in the native right sidebar; right-click reuses the native file context menu. It does not scan the workspace, make network requests, or store data outside browser `localStorage`. This is an early `0.1.0` release for DSH `>=0.3.0-rc.5 <0.5.0-0`.
 
 ## License
 

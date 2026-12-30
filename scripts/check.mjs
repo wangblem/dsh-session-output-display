@@ -12,7 +12,7 @@ const client = read('client.js');
 
 assert.equal(manifest.name, 'session-output-display');
 assert.equal(manifest.license, 'MIT');
-assert.equal(manifest.engines?.dsh, '^0.3.0-rc.5');
+assert.equal(manifest.engines?.dsh, '>=0.3.0-rc.5 <0.5.0-0');
 assert.equal(manifest.dsh?.bundle?.patch, './cordis.patch.yml');
 assert.equal(manifest.dsh?.client?.platform, 'web');
 assert.match(patch, new RegExp(`name: ${manifest.name}(?:\\s|$)`));
