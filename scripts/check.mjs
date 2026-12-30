@@ -17,6 +17,7 @@ assert.equal(manifest.dsh?.bundle?.patch, './cordis.patch.yml');
 assert.equal(manifest.dsh?.client?.platform, 'web');
 assert.match(patch, new RegExp(`name: ${manifest.name}(?:\\s|$)`));
 assert.ok(client.includes(`id: '${manifest.name}'`), 'client loader id must match package name');
+assert.ok(client.includes('/* @pure:start */') && client.includes('/* @pure:end */'), 'client.js pure helper markers are missing');
 assert.equal((await import(pathToFileURL(path.join(root, 'index.js')).href)).name, manifest.name);
 assert.equal(JSON.parse(read('screenshots.json')).length > 0, true);
 
@@ -27,7 +28,7 @@ for (const image of JSON.parse(read('screenshots.json'))) {
   assert.ok(!path.isAbsolute(image) && !image.split(/[\\/]/).includes('..'), `unsafe screenshot path: ${image}`);
   assert.ok(fs.existsSync(path.join(root, image)), `screenshot is missing: ${image}`);
 }
-for (const file of ['index.js', 'client.js', 'scripts/check.mjs']) {
+for (const file of ['index.js', 'client.js', 'scripts/check.mjs', 'test/client.test.mjs']) {
   const checked = spawnSync(process.execPath, ['--check', path.join(root, file)], { encoding: 'utf8' });
   assert.equal(checked.status, 0, checked.stderr || `syntax check failed: ${file}`);
 }

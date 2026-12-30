@@ -1,6 +1,6 @@
 {
   "name": "session-output-display",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "A small DeepSeek Harness plugin that lists a session's tracked output files in a bottom-right tray.",
   "license": "MIT",
   "author": "wangblem",
@@ -27,7 +27,7 @@
   },
   "scripts": {
     "check": "node scripts/check.mjs",
-    "test": "node scripts/check.mjs"
+    "test": "node scripts/check.mjs && node test/client.test.mjs"
   },
   "exports": {
     ".": "./index.js",
@@ -39,10 +39,12 @@
     "cordis.patch.yml",
     "README.md",
     "LICENSE",
+    "CHANGELOG.md",
     "assets",
     "preview.png",
     "screenshots.json",
-    "scripts"
+    "scripts",
+    "test"
   ],
   "dsh": {
     "bundle": {

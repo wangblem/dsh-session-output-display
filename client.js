@@ -12,7 +12,9 @@ window.__ModuleLoader__.load({
       useSyncExternalStore,
     } = React;
 
+    /* @pure:start */
     const STORAGE_KEY = 'session-output-display:collapsed-v1';
+    const LEGACY_COLLAPSED_KEY = 'dsh-deliverables-dock:collapsed-v1';
     const POSITION_KEY = 'session-output-display:position-v1';
     const SIZE_KEY = 'session-output-display:size-v1';
     const LEGACY_POSITION_KEY = 'dsh-deliverables-dock:position-v1';
@@ -39,7 +41,7 @@ window.__ModuleLoader__.load({
       ['doc', 'W', 'word'], ['docx', 'W', 'word'], ['docm', 'W', 'word'], ['dotx', 'W', 'word'], ['odt', 'W', 'word'], ['rtf', 'W', 'word'],
       ['ppt', 'P', 'slides'], ['pptx', 'P', 'slides'], ['pptm', 'P', 'slides'], ['ppsx', 'P', 'slides'], ['odp', 'P', 'slides'],
       ['xls', 'X', 'sheet'], ['xlsx', 'X', 'sheet'], ['xlsm', 'X', 'sheet'], ['xlsb', 'X', 'sheet'], ['ods', 'X', 'sheet'], ['csv', 'CSV', 'sheet'], ['tsv', 'CSV', 'sheet'],
-      ['m', 'M', 'matlab'], ['m', 'M', 'matlab'], ['mlx', 'M', 'matlab'], ['mat', 'M', 'matlab'], ['slx', 'M', 'matlab'], ['fig', 'M', 'matlab'],
+      ['m', 'M', 'matlab'], ['mlx', 'M', 'matlab'], ['mat', 'M', 'matlab'], ['slx', 'M', 'matlab'], ['fig', 'M', 'matlab'],
       ['png', 'IMG', 'image'], ['jpg', 'IMG', 'image'], ['jpeg', 'IMG', 'image'], ['gif', 'IMG', 'image'], ['webp', 'IMG', 'image'], ['svg', 'SVG', 'image'], ['bmp', 'IMG', 'image'],
       ['zip', 'ZIP', 'archive'], ['rar', 'ZIP', 'archive'], ['7z', 'ZIP', 'archive'], ['tar', 'ZIP', 'archive'], ['gz', 'ZIP', 'archive'],
       ['md', 'MD', 'text'], ['markdown', 'MD', 'text'], ['txt', 'TXT', 'text'], ['log', 'LOG', 'text'], ['json', 'JSON', 'code'], ['ipynb', 'NB', 'code'],
@@ -84,6 +86,19 @@ window.__ModuleLoader__.load({
       return DELIVERABLE_KIND_MAP.get(fileExtension(name)) || 'other';
     }
 
+    function kindCountsOf(files) {
+      const counts = {};
+      for (const file of files) {
+        const kind = deliverableKind(file.name);
+        counts[kind] = (counts[kind] || 0) + 1;
+      }
+      return counts;
+    }
+
+    function visibleFilesOf(files, hiddenKinds) {
+      return files.filter((file) => !hiddenKinds.has(deliverableKind(file.name)));
+    }
+
     // 持久化的是「隐藏的类型 id」列表：默认空 = 全部显示；以后新增的类型也默认显示。
     function readHiddenKinds() {
       try {
@@ -104,15 +119,48 @@ window.__ModuleLoader__.load({
       }
     }
 
-    // 已查看记录：{ [sessionId]: { keys: [产出 key…], at: 毫秒时间戳 } }。
-    // 收起时不在该集合里的（可见）产出 = 新产出 → 角标显示红色；展开后全部记为已看 → 转为灰色。
-    const SEEN_KEY = 'session-output-display:seen-v1';
+    // 已查看记录 v2：{ [sessionId]: { marks: { [产出 key]: revision }, at: 毫秒时间戳 } }。
+    // revision 取该文件最近一次出现的 Turn；同一路径重新产出也会变成未读。
+    // 兼容 v1 的 { keys: [产出 key…], at }：旧记录只按路径判断，下一次展开时迁移为 v2。
+    const SEEN_KEY = 'session-output-display:seen-v2';
+    const LEGACY_SEEN_KEY = 'session-output-display:seen-v1';
     const SEEN_MAX_SESSIONS = 64;
+    const SEEN_MAX_FILES = 200;
+
+    function normalizeSeenEntry(entry) {
+      if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return null;
+      const at = Number.isFinite(Number(entry.at)) ? Number(entry.at) : 0;
+      if (entry.marks && typeof entry.marks === 'object' && !Array.isArray(entry.marks)) {
+        const marks = {};
+        for (const [key, revision] of Object.entries(entry.marks)) {
+          if (typeof key === 'string' && (typeof revision === 'string' || typeof revision === 'number')) {
+            marks[key] = String(revision);
+          }
+        }
+        return { marks, at };
+      }
+      if (Array.isArray(entry.keys)) {
+        const keys = [...new Set(entry.keys.filter((key) => typeof key === 'string'))];
+        return { keys, at };
+      }
+      return null;
+    }
 
     function readSeenMap() {
       try {
-        const value = JSON.parse(window.localStorage.getItem(SEEN_KEY) || '{}');
-        return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+        const raw = window.localStorage.getItem(SEEN_KEY) ?? window.localStorage.getItem(LEGACY_SEEN_KEY);
+        if (!raw) return {};
+        const value = JSON.parse(raw);
+        if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
+        const entries = [];
+        for (const [sessionId, entry] of Object.entries(value)) {
+          const normalized = normalizeSeenEntry(entry);
+          if (normalized) entries.push([sessionId, normalized]);
+        }
+        entries.sort((a, b) => b[1].at - a[1].at);
+        const map = {};
+        for (const [sessionId, entry] of entries.slice(0, SEEN_MAX_SESSIONS)) map[sessionId] = entry;
+        return map;
       } catch {
         return {};
       }
@@ -121,9 +169,49 @@ window.__ModuleLoader__.load({
     function writeSeenMap(map) {
       try {
         window.localStorage.setItem(SEEN_KEY, JSON.stringify(map));
+        window.localStorage.removeItem(LEGACY_SEEN_KEY);
       } catch {
         // 不可用时本次挂载内仍按内存状态显示红点/灰点。
       }
+    }
+
+    function isFileUnread(file, seenEntry) {
+      if (!seenEntry || typeof seenEntry !== 'object') return true;
+      if (seenEntry.marks && typeof seenEntry.marks === 'object' && !Array.isArray(seenEntry.marks)) {
+        return seenEntry.marks[file.key] !== file.revision;
+      }
+      if (Array.isArray(seenEntry.keys)) return !seenEntry.keys.includes(file.key);
+      return true;
+    }
+
+    function unreadCountOf(files, seenEntry) {
+      let count = 0;
+      for (const file of files) {
+        if (isFileUnread(file, seenEntry)) count += 1;
+      }
+      return count;
+    }
+
+    // 展开时把当前会话全部产出的 revision 记为已看；内容未变则返回原对象，避免多余写入与重渲染。
+    function markFilesSeen(seenMap, sessionKey, files, now) {
+      if (!sessionKey) return seenMap;
+      const marks = {};
+      for (const file of files.slice(0, SEEN_MAX_FILES)) marks[file.key] = file.revision;
+      const previous = seenMap[sessionKey];
+      if (previous && previous.marks && typeof previous.marks === 'object') {
+        const previousKeys = Object.keys(previous.marks);
+        if (previousKeys.length === Object.keys(marks).length
+          && previousKeys.every((key) => previous.marks[key] === marks[key])) {
+          return seenMap;
+        }
+      }
+      const next = { ...seenMap, [sessionKey]: { marks, at: now } };
+      const ids = Object.keys(next);
+      if (ids.length > SEEN_MAX_SESSIONS) {
+        ids.sort((a, b) => (Number(next[a] && next[a].at) || 0) - (Number(next[b] && next[b].at) || 0));
+        for (const id of ids.slice(0, ids.length - SEEN_MAX_SESSIONS)) delete next[id];
+      }
+      return next;
     }
 
     function fileName(path) {
@@ -155,6 +243,8 @@ window.__ModuleLoader__.load({
 
     // Same source the built-in deliverables card reads: every Turn's published
     // `deliverables` data. The newest Turn and newest item come first.
+    // `key` deduplicates by path; `revision` records the latest Turn that emitted
+    // the path so a later re-production can count as new without showing it twice.
     function collectDeliverables(timeline) {
       if (!timeline || !Array.isArray(timeline.turnOrder) || !timeline.turns) return [];
       const ordered = new Map();
@@ -167,8 +257,9 @@ window.__ModuleLoader__.load({
           if (!item || typeof item.path !== 'string' || item.path.trim().length === 0) continue;
           const path = item.path;
           const key = path.toLowerCase();
+          const revision = String(turnNumber);
           ordered.delete(key);
-          ordered.set(key, { key, path, name: fileName(path), directory: shortDirectory(path) });
+          ordered.set(key, { key, revision, path, name: fileName(path), directory: shortDirectory(path) });
         }
       }
       return [...ordered.values()].reverse();
@@ -178,7 +269,7 @@ window.__ModuleLoader__.load({
       try {
         const value = window.localStorage.getItem(STORAGE_KEY);
         if (value !== null) return value === '1';
-        const legacy = window.localStorage.getItem('dsh-deliverables-dock:collapsed-v1');
+        const legacy = window.localStorage.getItem(LEGACY_COLLAPSED_KEY);
         if (legacy !== null) return legacy === '1';
         // 默认收起为胶囊：有未查看的新产出时由红色角标提示，展开查看后转灰。
         return true;
@@ -235,6 +326,7 @@ window.__ModuleLoader__.load({
         // Resizing still works when storage is unavailable.
       }
     }
+    /* @pure:end */
 
     function markSvg(d, size, extra) {
       return h('svg', {
@@ -288,23 +380,13 @@ window.__ModuleLoader__.load({
       const suppressClickUntilRef = useRef(0);
       const timeline = chat ? chat.timeline : undefined;
       const files = useMemo(() => collectDeliverables(timeline), [timeline]);
-      const visibleFiles = useMemo(() => files.filter((file) => !hiddenKinds.has(deliverableKind(file.name))), [files, hiddenKinds]);
-      const kindCounts = useMemo(() => {
-        const counts = {};
-        for (const file of files) {
-          const kind = deliverableKind(file.name);
-          counts[kind] = (counts[kind] || 0) + 1;
-        }
-        return counts;
-      }, [files]);
+      const visibleFiles = useMemo(() => visibleFilesOf(files, hiddenKinds), [files, hiddenKinds]);
+      const kindCounts = useMemo(() => kindCountsOf(files), [files]);
       const sessionKey = binding && typeof binding.key === 'string' ? binding.key : null;
-      const seenKeys = useMemo(() => {
-        const entry = sessionKey ? seenMap[sessionKey] : null;
-        return new Set(entry && Array.isArray(entry.keys) ? entry.keys : []);
-      }, [seenMap, sessionKey]);
+      const seenEntry = sessionKey ? seenMap[sessionKey] : null;
       const unreadCount = useMemo(
-        () => visibleFiles.filter((file) => !seenKeys.has(file.key)).length,
-        [visibleFiles, seenKeys],
+        () => unreadCountOf(visibleFiles, seenEntry),
+        [visibleFiles, seenEntry],
       );
 
       useEffect(() => {
@@ -347,25 +429,35 @@ window.__ModuleLoader__.load({
         if (resizeRef.current) resizeRef.current.stop();
       }, []);
 
+      // 其他标签页/窗口修改了布局、筛选或已看记录时同步过来。
+      useEffect(() => {
+        const onStorage = (event) => {
+          if (event.storageArea && event.storageArea !== window.localStorage) return;
+          const key = event.key;
+          if (key === null || key === STORAGE_KEY || key === LEGACY_COLLAPSED_KEY) setCollapsed(readCollapsed());
+          if (key === null || key === FILTER_KEY) setHiddenKinds(readHiddenKinds());
+          if (key === null || key === SEEN_KEY || key === LEGACY_SEEN_KEY) setSeenMap(readSeenMap());
+          if (key === null || key === POSITION_KEY || key === LEGACY_POSITION_KEY
+            || key === SIZE_KEY || key === LEGACY_SIZE_KEY) {
+            setPosition(readPosition());
+            setSize(readSize());
+          }
+        };
+        window.addEventListener('storage', onStorage);
+        return () => window.removeEventListener('storage', onStorage);
+      }, []);
+
       // 切换会话时退出设置视图，避免把上一个会话的筛选上下文带过去。
       useEffect(() => {
         setSettingsOpen(false);
       }, [binding && binding.key]);
 
-      // 展开即视为已查看：把该会话当前全部产出记为已看（角标转灰）。
-      // 收起时新到的产出不在记录里 → 角标重新变红。
+      // 展开即视为已查看：把该会话当前全部产出的 revision 记为已看（角标转灰）。
+      // 收起时新到的路径，或同一路径在新 Turn 重新产出 → revision 不在记录里 → 角标重新变红。
       useEffect(() => {
         if (collapsed || !sessionKey || files.length === 0) return;
-        const keysNow = files.map((file) => file.key);
-        const prev = seenMap[sessionKey];
-        if (prev && Array.isArray(prev.keys) && prev.keys.length === keysNow.length
-          && keysNow.every((key, index) => prev.keys[index] === key)) return;
-        const next = { ...seenMap, [sessionKey]: { keys: keysNow, at: Date.now() } };
-        const ids = Object.keys(next);
-        if (ids.length > SEEN_MAX_SESSIONS) {
-          ids.sort((a, b) => (Number(next[a] && next[a].at) || 0) - (Number(next[b] && next[b].at) || 0));
-          for (const id of ids.slice(0, ids.length - SEEN_MAX_SESSIONS)) delete next[id];
-        }
+        const next = markFilesSeen(seenMap, sessionKey, files, Date.now());
+        if (next === seenMap) return;
         writeSeenMap(next);
         setSeenMap(next);
       }, [collapsed, sessionKey, files, seenMap]);
@@ -574,8 +666,12 @@ window.__ModuleLoader__.load({
       };
 
       if (collapsed) {
-      const unread = unreadCount > 0;
-      return h('div', { ...layerProps, 'data-session-output-display': 'collapsed' },
+        const unread = unreadCount > 0;
+        const titleParts = [];
+        if (unread) titleParts.push(`有 ${unreadCount} 个新产出未查看`);
+        if (hiddenKinds.size > 0) titleParts.push(`已隐藏 ${hiddenKinds.size} 类`);
+        titleParts.push('拖动移动', '点击展开会话产出');
+        return h('div', { ...layerProps, 'data-session-output-display': 'collapsed' },
           h('button', {
             type: 'button',
             className: 'ddock-pill',
@@ -583,9 +679,9 @@ window.__ModuleLoader__.load({
             onClick: () => {
               if (Date.now() >= suppressClickUntilRef.current) updateCollapsed(false);
             },
-            title: (unread ? `有 ${unreadCount} 个新产出 · ` : '') + '拖动移动 · 点击展开会话产出',
+            title: titleParts.join(' · '),
             'aria-expanded': false,
-            'aria-label': unread ? `会话产出，${unreadCount} 个新产出，点击展开查看` : '会话产出',
+            'aria-label': `会话产出，显示 ${visibleFiles.length} 个${unread ? `，${unreadCount} 个新产出未查看` : ''}${hiddenKinds.size > 0 ? `，已隐藏 ${hiddenKinds.size} 类` : ''}，点击展开`,
             'data-ddock-unread': unreadCount,
           },
             h('span', { className: 'ddock-mark' }, markSvg(ICON_FILES, 15)),
@@ -677,7 +773,18 @@ window.__ModuleLoader__.load({
         );
 
       return h('div', { ...layerProps, 'data-session-output-display': 'expanded' },
-        h('section', { className: `ddock-card${size ? ' ddock-sized' : ''}`, style: cardStyle, role: 'region', 'aria-label': '会话产出' },
+        h('section', {
+          className: `ddock-card${size ? ' ddock-sized' : ''}`,
+          style: cardStyle,
+          role: 'region',
+          'aria-label': '会话产出',
+          onKeyDown: (event) => {
+            if (event.key === 'Escape' && settingsOpen) {
+              event.stopPropagation();
+              setSettingsOpen(false);
+            }
+          },
+        },
           h('header', {
             className: 'ddock-head',
             title: '按住拖动移动 · 双击恢复默认',
