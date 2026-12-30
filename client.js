@@ -1,5 +1,5 @@
 window.__ModuleLoader__.load({
-  id: 'session-output-display',
+  id: 'dsh-session-output-display',
   factory(require) {
     const React = require('react');
     const h = React.createElement;
@@ -13,13 +13,15 @@ window.__ModuleLoader__.load({
     } = React;
 
     /* @pure:start */
+    // localStorage 命名空间沿用旧的 session-output-display:*，保证更名后已有布局/筛选/已看记录不丢失；
+    // 更早的 dsh-deliverables-dock:* 键仍作为回退读取。
     const STORAGE_KEY = 'session-output-display:collapsed-v1';
     const LEGACY_COLLAPSED_KEY = 'dsh-deliverables-dock:collapsed-v1';
     const POSITION_KEY = 'session-output-display:position-v1';
     const SIZE_KEY = 'session-output-display:size-v1';
     const LEGACY_POSITION_KEY = 'dsh-deliverables-dock:position-v1';
     const LEGACY_SIZE_KEY = 'dsh-deliverables-dock:size-v1';
-    const STYLE_ID = 'session-output-display-style';
+    const STYLE_ID = 'dsh-session-output-display-style';
     const NOOP = () => {};
     const EDGE = 8;
     const MIN_W = 248;

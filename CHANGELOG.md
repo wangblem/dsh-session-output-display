@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.1 — 2026-12-30
+
+### Changed
+
+- Renamed the package, GitHub repository, Cordis entry and browser loader to `dsh-session-output-display` (previously `session-output-display`). Old GitHub links redirect to the new repository.
+- Updated README, install commands, English summary and package metadata for the new name.
+- Kept the `session-output-display:` localStorage namespace (plus existing `dsh-deliverables-dock:` fallbacks) so saved layout, type filter, seen state and legacy keys survive the rename.
+- The existing v0.2.0 tag/release and tarball remain available; v0.2.1 is the first release under the new name.
+
 ## 0.2.0 — 2026-12-30
 
 ### Added

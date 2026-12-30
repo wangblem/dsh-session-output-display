@@ -10,7 +10,7 @@ const manifest = JSON.parse(read('package.json'));
 const patch = read('cordis.patch.yml');
 const client = read('client.js');
 
-assert.equal(manifest.name, 'session-output-display');
+assert.equal(manifest.name, 'dsh-session-output-display');
 assert.equal(manifest.license, 'MIT');
 assert.equal(manifest.engines?.dsh, '>=0.3.0-rc.5 <0.5.0-0');
 assert.equal(manifest.dsh?.bundle?.patch, './cordis.patch.yml');
@@ -36,4 +36,4 @@ for (const file of ['index.js', 'client.js', 'cordis.patch.yml']) {
   assert.doesNotMatch(read(file), /[A-Za-z]:[\\/](?:deepseek|Users)[\\/]|@local\//i, `local path or private package name in ${file}`);
 }
 assert.ok(!manifest.files.includes('_work'), '_work must never be published');
-console.log(`session-output-display ${manifest.version}: manifest, loader id, syntax, shipped files and screenshots OK`);
+console.log(`dsh-session-output-display ${manifest.version}: manifest, loader id, syntax, shipped files and screenshots OK`);

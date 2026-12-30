@@ -1,10 +1,10 @@
-<img src="./assets/icon-180.png" width="72" height="72" alt="Session Output Display icon">
+<img src="./assets/icon-180.png" width="72" height="72" alt="dsh-session-output-display icon">
 
-# Session Output Display
+# dsh-session-output-display
 
 一个用于 DeepSeek Harness（DSH）的小插件，在会话窗口右下角显示当前会话的已追踪产出文件，方便集中查看和打开。它复用 DSH 自带的交付物数据、文件右键菜单和侧边栏预览，不修改原生界面。
 
-当前版本为 `0.2.0`，面向 DSH `>=0.3.0-rc.5 <0.5.0-0`。
+当前版本为 `0.2.1`（包名与仓库名由 `session-output-display` 更名为 `dsh-session-output-display`），面向 DSH `>=0.3.0-rc.5 <0.5.0-0`。
 
 ![会话产出托盘预览](./preview.png)
 
@@ -38,16 +38,16 @@
 从 GitHub 安装（DSH 插件页添加仓库，或使用 DSH CLI）：
 
 ```powershell
-dsh plugin add github:wangblem/session-output-display
+dsh plugin add github:wangblem/dsh-session-output-display
 ```
 
-也可以在 DSH 的插件管理页面选择添加插件，填入 `github:wangblem/session-output-display`，或下载仓库 Release 中的 `.tgz` 包安装。安装或更新后按提示重启/刷新页面。
+也可以在 DSH 的插件管理页面选择添加插件，填入 `github:wangblem/dsh-session-output-display`，或下载仓库 Release 中的 `.tgz` 包安装。安装或更新后按提示重启/刷新页面。
 
 本地开发时：
 
 ```powershell
-git clone https://github.com/wangblem/session-output-display.git
-cd session-output-display
+git clone https://github.com/wangblem/dsh-session-output-display.git
+cd dsh-session-output-display
 npm test
 ```
 
@@ -71,7 +71,7 @@ npm test
 | 双击标题栏 | 恢复默认位置与默认尺寸 |
 | 列表滚轮 / 滚动条 | 查看其余产物 |
 
-折叠状态、位置、尺寸、显示类型筛选与已查看记录保存在浏览器 `localStorage`，键名前缀为 `session-output-display:`：
+折叠状态、位置、尺寸、显示类型筛选与已查看记录保存在浏览器 `localStorage`。为保留更名前的布局、筛选与已看记录，键名前缀沿用 `session-output-display:`（更早的 `dsh-deliverables-dock:*` 仍作为回退读取）：
 
 - `collapsed-v1`：`1` 收起 / `0` 展开；无此键 = 默认收起。
 - `type-filter-v1`：被隐藏的类型 id 数组；无此键 = 全部显示。
@@ -112,7 +112,7 @@ npm pack --dry-run  # 检查 npm 发布内容
 
 ## English summary
 
-`session-output-display` is a small DeepSeek Harness plugin that lists the current session's **tracked files** (emitted by tracked write/edit tools or registered with `present`) in a collapsible, draggable, resizable tray at the lower right. It includes a per-type filter, a default-collapsed pill with a revision-aware unread badge, and cross-window sync. Left-click opens a file in the native right sidebar; right-click reuses the native file context menu. It does not scan the workspace, make network requests, or store data outside browser `localStorage`. This is `0.2.0` for DSH `>=0.3.0-rc.5 <0.5.0-0`.
+`dsh-session-output-display` (formerly `session-output-display`) is a small DeepSeek Harness plugin that lists the current session's **tracked files** (emitted by tracked write/edit tools or registered with `present`) in a collapsible, draggable, resizable tray at the lower right. It includes a per-type filter, a default-collapsed pill with a revision-aware unread badge, and cross-window sync. Left-click opens a file in the native right sidebar; right-click reuses the native file context menu. It does not scan the workspace, make network requests, or store data outside browser `localStorage`. This is `0.2.1` for DSH `>=0.3.0-rc.5 <0.5.0-0`.
 
 ## License
 

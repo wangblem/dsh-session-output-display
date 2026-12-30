@@ -1,4 +1,4 @@
-/** Host half of the Session Output Display bundle. The browser half owns rendering. */
-export const name = 'session-output-display';
+/** Host half of the dsh-session-output-display bundle. The browser half owns rendering. */
+export const name = 'dsh-session-output-display';
 
 export function apply() {}
